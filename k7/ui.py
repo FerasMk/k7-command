@@ -5,8 +5,8 @@ import threading
 import time
 import webbrowser
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer, Signal, Slot
+from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog,
                                QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGridLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget,
@@ -21,36 +21,138 @@ from .listener import list_microphones
 from .parser import ACTION_SPECS
 
 ACCENT = "#9147ff"
+SUPPORT_DISCORD = "vr4s"  # حساب صاحب البرنامج للدعم
 
 STYLE = f"""
 * {{ font-family: 'Segoe UI', 'Tahoma', 'Arial'; font-size: 10.5pt; }}
 QMainWindow, QWidget {{ background: #0f0f14; color: #e8e8ee; }}
-QTabWidget::pane {{ border: 1px solid #26262f; border-radius: 10px; top: -1px; }}
-QTabBar::tab {{ background: #17171f; color: #b8b8c6; padding: 9px 16px; margin: 2px;
-               border-radius: 8px; }}
-QTabBar::tab:selected {{ background: {ACCENT}; color: white; }}
-QGroupBox {{ border: 1px solid #26262f; border-radius: 10px; margin-top: 14px; padding: 12px; }}
-QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top right; padding: 0 8px;
-                   color: #c9b3ff; font-weight: bold; }}
-QLineEdit, QSpinBox, QComboBox, QTextBrowser {{ background: #17171f; border: 1px solid #2c2c38;
-           border-radius: 7px; padding: 6px; color: #f2f2f7; }}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
-QPushButton {{ background: #22222c; border: 1px solid #33333f; border-radius: 8px; padding: 7px 14px; }}
-QPushButton:hover {{ background: #2c2c38; }}
-QPushButton#primary {{ background: {ACCENT}; border: none; color: white; font-weight: bold; }}
+QToolTip {{ background: #1d1d27; color: #f2f2f7; border: 1px solid #3a3a48; border-radius: 6px; padding: 6px 9px; }}
+
+/* ---------- التبويبات ---------- */
+QTabWidget::pane {{ border: 1px solid #23232c; border-radius: 12px; top: -1px; background: #111118; }}
+QTabBar::tab {{ background: transparent; color: #a3a3b4; padding: 9px 15px; margin: 3px 2px;
+               border-radius: 9px; border: 1px solid transparent; }}
+QTabBar::tab:hover {{ background: #1b1b25; color: #e8e8ee; border-color: #2a2a36; }}
+QTabBar::tab:selected {{ background: {ACCENT}; color: white; font-weight: 600; }}
+
+/* ---------- القوائم المنسدلة والقوائم ---------- */
+QMenu {{ background: #16161e; border: 1px solid #2e2e3a; border-radius: 10px; padding: 6px; }}
+QMenu::item {{ padding: 8px 26px 8px 18px; border-radius: 7px; margin: 1px 2px; color: #e8e8ee; }}
+QMenu::item:selected {{ background: {ACCENT}; color: white; }}
+QMenu::item:disabled {{ color: #6b6b7b; }}
+QMenu::separator {{ height: 1px; background: #2a2a36; margin: 6px 10px; }}
+QMenu::icon {{ padding-right: 8px; }}
+
+QComboBox {{ background: #17171f; border: 1px solid #2c2c38; border-radius: 8px; padding: 6px 10px;
+            color: #f2f2f7; min-height: 20px; }}
+QComboBox:hover {{ border-color: #3d3d4c; }}
+QComboBox:focus, QComboBox:on {{ border-color: {ACCENT}; }}
+QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center left; width: 26px; border: none; }}
+QComboBox::down-arrow {{ width: 11px; height: 11px; margin-left: 8px; }}
+QComboBox QAbstractItemView {{ background: #16161e; border: 1px solid #2e2e3a; border-radius: 8px; padding: 4px;
+                              outline: 0; selection-background-color: {ACCENT}; selection-color: white; }}
+QComboBox QAbstractItemView::item {{ min-height: 30px; padding: 4px 10px; border-radius: 6px; }}
+QComboBox QAbstractItemView::item:hover {{ background: #24242f; }}
+
+/* ---------- الحقول ---------- */
+QLineEdit, QSpinBox, QTextBrowser, QPlainTextEdit {{ background: #17171f; border: 1px solid #2c2c38;
+           border-radius: 8px; padding: 6px 9px; color: #f2f2f7; selection-background-color: {ACCENT}; }}
+QLineEdit:hover, QSpinBox:hover {{ border-color: #3d3d4c; }}
+QLineEdit:focus, QSpinBox:focus {{ border-color: {ACCENT}; background: #191922; }}
+QSpinBox::up-button, QSpinBox::down-button {{ background: #22222c; border: none; width: 18px; border-radius: 4px; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: #2e2e3a; }}
+
+/* ---------- الأزرار ---------- */
+QPushButton {{ background: #1e1e27; border: 1px solid #30303c; border-radius: 9px; padding: 7px 15px; color: #ececf2; }}
+QPushButton:hover {{ background: #272732; border-color: #43435a; }}
+QPushButton:pressed {{ background: #1a1a22; }}
+QPushButton:disabled {{ color: #6b6b7b; background: #17171d; border-color: #24242c; }}
+QPushButton#primary {{ background: {ACCENT}; border: none; color: white; font-weight: 600; }}
 QPushButton#primary:hover {{ background: #a26bff; }}
-QPushButton#danger {{ background: #3a1820; border-color: #6b2232; color: #ffb3c0; }}
-QListWidget, QTableWidget {{ background: #121219; border: 1px solid #26262f; border-radius: 8px;
-           gridline-color: #24242e; }}
-QHeaderView::section {{ background: #1b1b24; color: #c9b3ff; padding: 6px; border: none; }}
-QCheckBox::indicator {{ width: 18px; height: 18px; }}
+QPushButton#primary:pressed {{ background: #7d3ae6; }}
+QPushButton#danger {{ background: #2a1419; border-color: #5a2030; color: #ffb3c0; }}
+QPushButton#danger:hover {{ background: #3a1820; border-color: #7a2a3e; }}
+
+/* ---------- المجموعات ---------- */
+QGroupBox {{ border: 1px solid #24242e; border-radius: 12px; margin-top: 16px; padding: 14px 12px 12px 12px;
+            background: #13131a; }}
+QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top right; padding: 2px 10px;
+                   color: #c9b3ff; font-weight: bold; background: #0f0f14; border-radius: 6px; }}
+
+/* ---------- السجل والجداول ---------- */
+QListWidget {{ background: #111117; border: 1px solid #23232c; border-radius: 10px; padding: 4px; outline: 0; }}
+QListWidget::item {{ padding: 5px 8px; border-radius: 6px; margin: 1px 0; }}
+QListWidget::item:hover {{ background: #191921; }}
+QListWidget::item:selected {{ background: #241d38; color: white; }}
+QTableWidget {{ background: #111117; border: 1px solid #23232c; border-radius: 10px; gridline-color: #1f1f28;
+               outline: 0; alternate-background-color: #14141b; selection-background-color: #2a2140; }}
+QTableWidget::item {{ padding: 6px; }}
+QTableWidget::item:selected {{ background: #2a2140; color: white; }}
+QHeaderView::section {{ background: #17171f; color: #c9b3ff; padding: 8px 6px; border: none;
+                       border-bottom: 1px solid #2a2a36; font-weight: 600; }}
+QTableCornerButton::section {{ background: #17171f; border: none; }}
+
+/* ---------- السكرول ---------- */
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px 2px; }}
+QScrollBar::handle:vertical {{ background: #2e2e3a; border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: #4a4a5c; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px 4px; }}
+QScrollBar::handle:horizontal {{ background: #2e2e3a; border-radius: 4px; min-width: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+/* ---------- خيارات ---------- */
+QCheckBox {{ spacing: 8px; }}
+QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px; border: 1px solid #44445a; background: #17171f; }}
+QCheckBox::indicator:hover {{ border-color: {ACCENT}; }}
+QCheckBox::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT}; }}
 QProgressBar {{ background: #22222c; border: none; border-radius: 4px; height: 8px; }}
 QProgressBar::chunk {{ background: {ACCENT}; border-radius: 4px; }}
-QLabel#chip {{ background: #17171f; border: 1px solid #2c2c38; border-radius: 12px; padding: 5px 12px; }}
+QMessageBox, QDialog {{ background: #121219; }}
+
+QLabel#chip {{ background: #16161e; border: 1px solid #2c2c38; border-radius: 13px; padding: 5px 13px; }}
 QLabel#title {{ font-size: 20pt; font-weight: 800; color: white; }}
 QLabel#timer {{ font-size: 18pt; font-weight: bold; color: #c9b3ff; }}
 QLabel#hint {{ color: #8c8c9c; }}
 """
+
+def _check_mark_qss():
+    """علامة ✓ بيضاء داخل مربعات الاختيار (QSS ما يرسمها لحاله)."""
+    try:
+        from .config import data_dir
+        path = os.path.join(data_dir(), "check.png")
+        if not os.path.exists(path):
+            pm = QPixmap(36, 36)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            pen = QPen(QColor("white"))
+            pen.setWidth(5)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            p.drawPolyline([QPointF(8, 19), QPointF(15, 26), QPointF(28, 11)])
+            p.end()
+            pm.save(path, "PNG")
+        arrow = os.path.join(data_dir(), "arrow.png")
+        if not os.path.exists(arrow):
+            pm = QPixmap(22, 22)
+            pm.fill(Qt.transparent)
+            p = QPainter(pm)
+            p.setRenderHint(QPainter.Antialiasing)
+            pen = QPen(QColor("#b9a3ff"))
+            pen.setWidth(3)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            p.setPen(pen)
+            p.drawPolyline([QPointF(5, 8), QPointF(11, 14), QPointF(17, 8)])
+            p.end()
+            pm.save(arrow, "PNG")
+        return ("QCheckBox::indicator:checked { image: url(%s); } QComboBox::down-arrow { image: url(%s); }"
+                % (path.replace("\\", "/"), arrow.replace("\\", "/")))
+    except Exception:
+        return ""
+
 
 LEVEL_COLORS = {"ok": "#7ee2a8", "error": "#ff8a9a", "warn": "#ffd27a", "info": "#a9c7ff",
                 "heard": "#9a9aac"}
@@ -84,6 +186,10 @@ class Bridge(QObject):
     counters_sig = Signal()
     call_sig = Signal(object)
     overlay_sig = Signal(str, str)
+    teach_sig = Signal(str)
+    marks_num_sig = Signal(list)
+    marks_grid_sig = Signal(tuple)
+    marks_hide_sig = Signal()
 
     def __init__(self):
         super().__init__()
@@ -121,6 +227,18 @@ class Bridge(QObject):
 
     def overlay(self, state, text=""):
         self.overlay_sig.emit(state, text)
+
+    def offer_teach(self, phrase):
+        self.teach_sig.emit(phrase)
+
+    def marks_numbers(self, items):
+        self.marks_num_sig.emit(list(items))
+
+    def marks_grid(self, region):
+        self.marks_grid_sig.emit(tuple(region))
+
+    def marks_hide(self):
+        self.marks_hide_sig.emit()
 
 
 def run_bg(bridge, fn, ok=None, err=None):
@@ -299,9 +417,27 @@ class StepDialog(QDialog):
 
 
 # ====================================================================== main window
+class WheelGuard(QObject):
+    """Mouse wheel over a closed dropdown / number box scrolls the page instead of changing the value."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Wheel:
+            from PySide6.QtWidgets import QAbstractScrollArea, QAbstractSpinBox, QSlider
+            if isinstance(obj, (QComboBox, QAbstractSpinBox, QSlider)):
+                w = obj.parent()
+                while w is not None and not isinstance(w, QAbstractScrollArea):
+                    w = w.parent()
+                if w is not None:
+                    QApplication.sendEvent(w.viewport(), event)
+                return True
+        return False
+
+
 class MainWindow(QMainWindow):
     def __init__(self, cfg, start_hidden=False):
         super().__init__()
+        self._wheel_guard = WheelGuard(self)
+        QApplication.instance().installEventFilter(self._wheel_guard)
         self.cfg = cfg
         self.bridge = Bridge()
         self.core = Core(cfg, self.bridge)
@@ -311,7 +447,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME}  v{APP_VERSION}")
         self.setWindowIcon(make_icon())
         self.setLayoutDirection(Qt.RightToLeft)
-        self.resize(1160, 740)
+        self.resize(1240, 760)
         self.quitting = False
         self._login_stop = None
 
@@ -322,6 +458,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self._tab_obs(), "🎬 OBS")
         tabs.addTab(self._tab_commands(), "🧩 الأوامر")
         tabs.addTab(self._tab_macros(), "⚡ الماكرو")
+        tabs.addTab(self._tab_shortcuts(), "🔤 الاختصارات")
         tabs.addTab(self._tab_counters(), "🔢 العدادات")
         tabs.addTab(self._tab_names(), "📇 الأسماء")
         tabs.addTab(self._tab_settings(), "⚙️ الإعدادات")
@@ -333,6 +470,10 @@ class MainWindow(QMainWindow):
 
         b = self.bridge
         b.log_sig.connect(self.add_log)
+        b.teach_sig.connect(self.add_teach_item)
+        b.marks_num_sig.connect(self._marks_numbers)
+        b.marks_grid_sig.connect(self._marks_grid)
+        b.marks_hide_sig.connect(self._marks_hide)
         b.status_sig.connect(self.refresh_status)
         b.pending_sig.connect(self.toast.show_pending)
         b.hide_sig.connect(self.toast.hide_pending)
@@ -355,8 +496,12 @@ class MainWindow(QMainWindow):
                      f"أو اضغط زر {cfg.get('ptt_key', 'F8').upper()} وتكلم.", "info")
         if not start_hidden:
             self.show()
+        self._log_to_file(f"===== K7 COMMAND {APP_VERSION} started =====")
         if not cfg.get("name_set"):
             QTimer.singleShot(600, self.run_wizard)
+            cfg.set("last_seen_version", APP_VERSION)
+        elif cfg.get("last_seen_version") != APP_VERSION:
+            QTimer.singleShot(1500, self.show_whats_new)
         if cfg.get("check_updates", True):
             QTimer.singleShot(15000, lambda: self.check_updates(silent=True))
 
@@ -366,6 +511,158 @@ class MainWindow(QMainWindow):
         self.show_normal()
         SetupWizard(self).exec()
         self.cfg.set("name_set", True)
+
+    def show_whats_new(self):
+        from .changelog import changes_since
+        old = self.cfg.get("last_seen_version") or "1.2.0"
+        self.cfg.set("last_seen_version", APP_VERSION)
+        items = changes_since(old, APP_VERSION)
+        if not items:
+            return
+        html = "".join(f"<h3>نسخة {v}</h3><ul>" + "".join(f"<li style='margin-bottom:6px'>{x}</li>" for x in lines)
+                       + "</ul>" for v, lines in items)
+        dlg = QDialog(self)
+        dlg.setWindowTitle("🎉 وش الجديد")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.resize(620, 480)
+        v = QVBoxLayout(dlg)
+        title = QLabel(f"<h2>تحدّث البرنامج للنسخة {APP_VERSION} 🎉</h2>")
+        v.addWidget(title)
+        from PySide6.QtWidgets import QTextBrowser
+        tb = QTextBrowser()
+        tb.setHtml(html)
+        v.addWidget(tb, 1)
+        ok = QPushButton("تمام")
+        ok.setObjectName("primary")
+        ok.clicked.connect(dlg.accept)
+        v.addWidget(ok)
+        self.show_normal()
+        dlg.exec()
+
+    def _problem_report(self, desc):
+        """نص التقرير: وصف المستخدم + معلومات الجهاز + آخر سطور السجل (بدون كلمات سر)."""
+        import platform
+        from .config import data_dir
+        info = [f"K7 COMMAND {APP_VERSION}", f"Windows: {platform.platform()}",
+                f"Listen: {self.core.listen_state} / mode: {self.cfg.get('listen_mode')}",
+                f"Twitch: {'yes' if self.core.twitch.logged_in else 'no'} / OBS: {'yes' if self.core.obs.connected else 'no'}"]
+        try:
+            info.append(f"Monitors: {len(k7system.list_monitors())}")
+        except Exception:
+            pass
+        tail = []
+        try:
+            with open(os.path.join(data_dir(), "k7.log"), encoding="utf-8", errors="replace") as f:
+                tail = f.read().splitlines()[-40:]
+        except OSError:
+            pass
+        return ("## وش صار\n" + (desc.strip() or "(ما كتب وصف)") + "\n\n## الجهاز\n" + "\n".join(info) +
+                "\n\n## آخر السجل\n```\n" + "\n".join(tail) + "\n```\n"), info
+
+    def report_problem(self):
+        from PySide6.QtWidgets import QPlainTextEdit
+        dlg = QDialog(self)
+        dlg.setWindowTitle("🐞 بلّغ عن مشكلة")
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.resize(560, 420)
+        v = QVBoxLayout(dlg)
+        v.addWidget(QLabel("<h3>وش المشكلة اللي صارت معك؟</h3>"))
+        desc = QPlainTextEdit()
+        desc.setPlaceholderText("مثال: قلت «شهاب افتح ستيم» وفتح لي يوتيوب بداله…\n"
+                                "اكتب وش قلت، ووش كنت تتوقع يصير، ووش صار فعلاً.")
+        v.addWidget(desc, 1)
+        v.addWidget(hint("مع وصفك يرفق البرنامج لحاله: آخر الأوامر اللي سمعها ونفّذها والأخطاء اللي صارت، "
+                         "ونسخة ويندوز. عشان صاحب البرنامج يعرف السبب بالضبط. ما فيه أي كلمات سر."))
+        row = QHBoxLayout()
+        gh = QPushButton("📨 أرسلها في GitHub")
+        gh.setObjectName("primary")
+        cp = QPushButton(f"💬 أرسلها في ديسكورد ({SUPPORT_DISCORD})")
+        sv = QPushButton("💾 احفظ ملف")
+        cancel = QPushButton("إلغاء")
+        for b in (gh, cp, sv):
+            row.addWidget(b)
+        row.addStretch()
+        row.addWidget(cancel)
+        v.addLayout(row)
+        v.addWidget(hint(f"💬 أسرع طريقة: ديسكورد — ينسخ البلاغ، وأنت ترسله لحساب «{SUPPORT_DISCORD}». "
+                         "«أرسلها في GitHub» يفتح صفحة البلاغ جاهزة (تحتاج حساب GitHub وتضغط «Create»)."))
+        cancel.clicked.connect(dlg.reject)
+
+        def need_desc():
+            if desc.toPlainText().strip():
+                return True
+            QMessageBox.information(dlg, "بلّغ عن مشكلة", "اكتب وش صار معك أول 🙏")
+            return False
+
+        def send_github():
+            if not need_desc():
+                return
+            import urllib.parse
+            from .config import UPDATE_REPO
+            body, _ = self._problem_report(desc.toPlainText())
+            title = desc.toPlainText().strip().splitlines()[0][:70]
+            url = (f"https://github.com/{UPDATE_REPO}/issues/new?title=" + urllib.parse.quote(f"[{APP_VERSION}] {title}")
+                   + "&body=" + urllib.parse.quote(body[:6000]))
+            k7system.open_url(url)
+            self.add_log("🐞 فتحت صفحة البلاغ في GitHub — اضغط «Create» هناك", "ok")
+            dlg.accept()
+
+        def copy_text():
+            if not need_desc():
+                return
+            body, _ = self._problem_report(desc.toPlainText())
+            QApplication.clipboard().setText("🐞 مشكلة في K7 COMMAND\n\n" + body)
+            box = QMessageBox(dlg)
+            box.setLayoutDirection(Qt.RightToLeft)
+            box.setWindowTitle("💬 أرسلها في ديسكورد")
+            box.setText(f"نسخت البلاغ ✅\n\n1. افتح ديسكورد\n2. أضف «{SUPPORT_DISCORD}» أو افتح رسائله\n"
+                        "3. الصق البلاغ (Ctrl+V) وأرسله\n\nبيرد عليك بأسرع وقت 🙏")
+            open_btn = box.addButton("افتح ديسكورد", QMessageBox.AcceptRole)
+            box.addButton("تمام", QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is open_btn:
+                try:
+                    os.startfile("discord://-/channels/@me")
+                except Exception:
+                    k7system.open_url("https://discord.com/channels/@me")
+            dlg.accept()
+
+        def save_zip():
+            if not need_desc():
+                return
+            import json
+            import zipfile
+            from .config import data_dir
+            body, info = self._problem_report(desc.toPlainText())
+            name = time.strftime("K7-COMMAND-مشكلة-%Y-%m-%d-%H%M.zip")
+            path = os.path.join(k7system.known_folder("Desktop"), name)
+            try:
+                cfg = json.loads(json.dumps(self.cfg.data, ensure_ascii=False))
+                for k in ("obs_password", "ai_api_key"):
+                    if cfg.get(k):
+                        cfg[k] = "***"
+                with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+                    z.writestr("المشكلة.txt", body)
+                    z.writestr("config.json", json.dumps(cfg, ensure_ascii=False, indent=2))
+                    for f in ("k7.log", "k7.old.log", "crash.log"):
+                        fp = os.path.join(data_dir(), f)
+                        if os.path.exists(fp):
+                            z.write(fp, f)
+            except Exception as e:
+                QMessageBox.warning(dlg, "بلّغ عن مشكلة", f"ما قدرت أحفظ الملف: {e}")
+                return
+            self.add_log(f"🐞 حفظت ملف المشكلة على سطح المكتب: {name}", "ok")
+            try:
+                import subprocess
+                subprocess.Popen(["explorer", "/select,", path])
+            except Exception:
+                pass
+            dlg.accept()
+
+        gh.clicked.connect(send_github)
+        cp.clicked.connect(copy_text)
+        sv.clicked.connect(save_zip)
+        dlg.exec()
 
     def show_guide(self, start="obs"):
         from .guide import GuideDialog
@@ -495,20 +792,29 @@ class MainWindow(QMainWindow):
         self.tray = QSystemTrayIcon(make_icon(), self)
         self.tray.setToolTip(APP_NAME)
         menu = QMenu()
-        a_show = QAction("فتح K7 COMMAND", self)
+        menu.setLayoutDirection(Qt.RightToLeft)
+        menu.setStyleSheet(STYLE)
+        head = QAction(f"K7 COMMAND  ·  {APP_VERSION}", self)
+        head.setEnabled(False)
+        menu.addAction(head)
+        menu.addSeparator()
+        a_show = QAction("🏠  فتح K7 COMMAND", self)
         a_show.triggered.connect(self.show_normal)
-        self.a_listen = QAction("إيقاف الاستماع", self)
+        self.a_listen = QAction("⏸️  إيقاف الاستماع", self)
         self.a_listen.triggered.connect(self.toggle_listen)
-        a_upd = QAction("تحقق من التحديثات", self)
+        a_upd = QAction("🔄  تحقق من التحديثات", self)
         a_upd.triggered.connect(lambda: self.check_updates(silent=False))
-        a_restart = QAction("إعادة تشغيل البرنامج", self)
+        a_restart = QAction("♻️  إعادة تشغيل البرنامج", self)
         a_restart.triggered.connect(self.core.restart_self)
-        a_quit = QAction("خروج", self)
+        a_rep = QAction("🐞  بلّغ عن مشكلة", self)
+        a_rep.triggered.connect(self.report_problem)
+        a_quit = QAction("🚪  خروج", self)
         a_quit.triggered.connect(self.quit_app)
         menu.addAction(a_show)
         menu.addAction(self.a_listen)
         menu.addAction(a_restart)
         menu.addAction(a_upd)
+        menu.addAction(a_rep)
         menu.addSeparator()
         menu.addAction(a_quit)
         self.tray.setContextMenu(menu)
@@ -570,6 +876,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(QLabel("السجل:"))
         self.log_list = QListWidget()
         self.log_list.setWordWrap(True)
+        self.log_list.itemClicked.connect(self._log_clicked)
         lay.addWidget(self.log_list, 1)
 
         test = QHBoxLayout()
@@ -606,13 +913,96 @@ class MainWindow(QMainWindow):
             return
         self.core.handle_command(after if found else text)
 
+    def _log_to_file(self, line):
+        try:
+            from .config import data_dir
+            path = os.path.join(data_dir(), "k7.log")
+            if os.path.exists(path) and os.path.getsize(path) > 512 * 1024:
+                os.replace(path, os.path.join(data_dir(), "k7.old.log"))
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except Exception:
+            pass
+
     def add_log(self, text, level="info"):
+        self._log_to_file(f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{level}] {text}")
         item = QListWidgetItem(f"{time.strftime('%H:%M:%S')}   {text}")
         item.setForeground(QColor(LEVEL_COLORS.get(level, "#e8e8ee")))
         self.log_list.addItem(item)
         while self.log_list.count() > 500:
             self.log_list.takeItem(0)
         self.log_list.scrollToBottom()
+
+    def _marks(self):
+        if getattr(self, "_marks_obj", None) is None:
+            from . import voiceaccess
+            from .marks import Marks
+            self._marks_obj = Marks(voiceaccess.monitors_full)
+        return self._marks_obj
+
+    @Slot(list)
+    def _marks_numbers(self, items):
+        try:
+            self._marks().show_numbers(items)
+        except Exception as e:
+            self.add_log(f"❌ ما قدرت أعرض الأرقام: {e}", "error")
+
+    @Slot(tuple)
+    def _marks_grid(self, region):
+        try:
+            self._marks().show_grid(region)
+        except Exception as e:
+            self.add_log(f"❌ ما قدرت أعرض الشبكة: {e}", "error")
+
+    @Slot()
+    def _marks_hide(self):
+        if getattr(self, "_marks_obj", None) is not None:
+            self._marks_obj.hide()
+
+    @Slot(str)
+    def add_teach_item(self, phrase):
+        item = QListWidgetItem(f"            💡 اضغط هنا وعلّمني وش تقصد بـ«{phrase}» — وبعدها أفهمها على طول")
+        item.setForeground(QColor("#c4a7ff"))
+        item.setData(Qt.UserRole, phrase)
+        self.log_list.addItem(item)
+        self.log_list.scrollToBottom()
+
+    def _log_clicked(self, item):
+        phrase = item.data(Qt.UserRole)
+        if phrase:
+            self.teach(phrase)
+
+    def teach(self, phrase):
+        dlg = QInputDialog(self)
+        dlg.setLayoutDirection(Qt.RightToLeft)
+        dlg.setWindowTitle("📚 علّمني")
+        dlg.setLabelText(f"لما تقول «{phrase}» وش تقصد؟\n"
+                         "اكتب الأمر بالطريقة اللي أفهمها، مثل: افتح الحاسبة  /  حوّل على البرب  /  ماكرو برب")
+        dlg.setOkButtonText("احفظ")
+        dlg.setCancelButtonText("إلغاء")
+        dlg.resize(520, 160)
+        if not dlg.exec():
+            return
+        target = dlg.textValue().strip()
+        if not target:
+            return
+        found, after = self.core.find_wake(target)
+        target = after if found else target
+        try:
+            act = self.core.parser.parse(target)
+        except Exception:
+            act = None
+        if act is None or act.kind == "error":
+            msg = act.params.get("message") if act is not None else "ما فهمته"
+            QMessageBox.warning(self, "📚 علّمني", f"الأمر «{target}» بعد ما أفهمه ({msg}).\n"
+                                                  "جرّب تكتبه بطريقة ثانية، مثل «افتح …» أو «شغّل …».")
+            return
+        learned = dict(self.cfg.get("learned") or {})
+        learned[phrase] = target
+        self.cfg.set("learned", learned)
+        self.add_log(f"📚 تعلّمت: «{phrase}» = {act.label}", "ok")
+        if hasattr(self, "t_learned"):
+            self.t_learned.set_rows([[k, v] for k, v in learned.items()])
 
     def toggle_listen(self):
         on = not self.core.listener.active.is_set()
@@ -630,7 +1020,7 @@ class MainWindow(QMainWindow):
         self.chip_chat.setText("💬 الشات متصل" if self.core.chat.connected else "💬 الشات: —")
         self.chip_obs.setText("🎬 OBS متصل" if self.core.obs.connected else "🎬 OBS: غير متصل")
         self.listen_btn.setText("⏸️  إيقاف الاستماع" if active else "▶️  تشغيل الاستماع")
-        self.a_listen.setText("إيقاف الاستماع" if active else "تشغيل الاستماع")
+        self.a_listen.setText("⏸️  إيقاف الاستماع" if active else "▶️  تشغيل الاستماع")
         if hasattr(self, "tw_status"):
             self.tw_status.setText(f"متصل كـ <b>{tw.login}</b>" if tw.logged_in else "غير متصل")
             self.obs_status.setText("متصل ✅" if self.core.obs.connected else "غير متصل")
@@ -1170,6 +1560,59 @@ class MainWindow(QMainWindow):
         lay.addLayout(col)
         return w
 
+    def _tab_shortcuts(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(hint("اكتب كلمة قصيرة، والأمر اللي تبيه يصير لما تقولها. مثال: لو قلت «بسبس» ← «افتح ديسكورد وحوّل على البرب».\n"
+                           "تقدر تحط أكثر من أمر بينها «و» أو «ثم». ولما ما أفهم أمر، اضغط «💡 علّمني» في السجل ويتحفظ هنا."))
+        self.t_learned = AliasTable(["لما أقول (الاختصار)", "ينفّذ الأمر"])
+        self.t_learned.set_rows([[k, v] for k, v in (self.cfg.get("learned") or {}).items()])
+        lay.addWidget(self.t_learned, 1)
+        r = QHBoxLayout()
+        a = QPushButton("➕ اختصار جديد")
+        a.clicked.connect(lambda: self.t_learned.add_row())
+        t = QPushButton("▶️ جرّب المحدد")
+        t.clicked.connect(self.try_shortcut)
+        d = QPushButton("🗑️ احذف المحدد")
+        d.clicked.connect(self.t_learned.remove_selected)
+        sv = QPushButton("💾 حفظ الاختصارات")
+        sv.setObjectName("primary")
+        sv.clicked.connect(self.save_shortcuts)
+        for b in (a, t, d):
+            r.addWidget(b)
+        r.addStretch()
+        r.addWidget(sv)
+        lay.addLayout(r)
+        return w
+
+    def _shortcut_rows(self):
+        return {r[0].strip(): r[1].strip() for r in self.t_learned.rows() if r[0].strip() and r[1].strip()}
+
+    def save_shortcuts(self):
+        from .parser import split_commands
+        rows = self._shortcut_rows()
+        bad = []
+        for word, cmd in rows.items():
+            parts = split_commands(cmd)
+            for part in parts:
+                found, after = self.core.find_wake(part)
+                a = self.core.parser.parse(after if found else part)
+                if a is None or a.kind == "error":
+                    bad.append(f"«{word}» ← «{part}»")
+        self.cfg.set("learned", rows)
+        self.add_log(f"💾 انحفظت {len(rows)} اختصار", "ok")
+        if bad:
+            QMessageBox.warning(self, "الاختصارات", "انحفظت، بس هذي الأوامر ما فهمتها، عدّلها:\n\n" + "\n".join(bad))
+
+    def try_shortcut(self):
+        row = self.t_learned.currentRow()
+        if row < 0:
+            return
+        cmd = (self.t_learned.item(row, 1).text() if self.t_learned.item(row, 1) else "").strip()
+        if cmd:
+            self.add_log(f"▶️ أجرّب الاختصار: {cmd}", "heard")
+            self.core.handle_command(cmd)
+
     def browse_app(self):
         row = self.t_apps.currentRow()
         if row < 0:
@@ -1224,10 +1667,10 @@ class MainWindow(QMainWindow):
             self.s_mic.addItem(name, i)
         self.s_mic.setCurrentIndex(max(0, self.s_mic.findData(self.cfg.get("mic_index"))))
         self.s_pause = QComboBox()
-        for val, label in ((0.3, "سريع جداً (لو تتكلم بدون وقفات)"), (0.45, "سريع (الافتراضي)"),
-                           (0.7, "عادي"), (1.0, "بطيء (لو يقطع كلامك)")):
+        for val, label in ((0.3, "سريع جداً (لو تتكلم بدون وقفات)"), (0.45, "سريع"),
+                           (0.7, "عادي (الافتراضي)"), (1.0, "بطيء (لو يقطع كلامك)")):
             self.s_pause.addItem(label, val)
-        cur_p = float(self.cfg.get("pause_seconds", 0.45))
+        cur_p = float(self.cfg.get("pause_seconds", 0.7))
         self.s_pause.setCurrentIndex(min(range(self.s_pause.count()),
                                          key=lambda i: abs(self.s_pause.itemData(i) - cur_p)))
         self.s_await = QSpinBox()
@@ -1235,15 +1678,23 @@ class MainWindow(QMainWindow):
         self.s_await.setValue(int(self.cfg.get("await_command_seconds", 6)))
         self.s_autolisten = QCheckBox("يبدأ يسمع أول ما يفتح البرنامج")
         self.s_autolisten.setChecked(bool(self.cfg.get("start_listening_on_launch", True)))
+        self.s_game = QCheckBox("🎮 وضع اللعب: لما تكون لعبة بملء الشاشة، ما ينفّذ إلا إذا بدأت كلامك باسمه")
+        self.s_game.setChecked(bool(self.cfg.get("game_mode", True)))
         f.addRow("اسم المساعد (تناديه فيه):", self.s_name)
         f.addRow("أسماء ثانية له:", self.s_wake)
         f.addRow("طريقة الاستماع:", self.s_mode)
         f.addRow("زر الضغط للكلام:", pr)
         f.addRow("لغة الكلام:", self.s_lang)
-        f.addRow("المايك:", self.s_mic)
+        microw = QHBoxLayout()
+        microw.addWidget(self.s_mic, 1)
+        mt = QPushButton("🎤 اختبر المايك")
+        mt.clicked.connect(self.test_mic)
+        microw.addWidget(mt)
+        f.addRow("المايك:", microw)
         f.addRow("سرعة الالتقاط:", self.s_pause)
         f.addRow("كم ثانية ينتظر الأمر بعد ما تناديه:", self.s_await)
         f.addRow(self.s_autolisten)
+        f.addRow(self.s_game)
         f.addRow(hint("لو ناديته بالاسم لحاله يقول «أسمعك»، وبعدها عندك كم ثانية تقول الأمر. "
                       "اختر اسم ما تقوله كثير في كلامك العادي عشان ما يتحرك بالغلط."))
         lay.addWidget(g)
@@ -1334,10 +1785,21 @@ class MainWindow(QMainWindow):
         bu.clicked.connect(lambda: self.check_updates(silent=False))
         bw = QPushButton("شغّل شرح البداية")
         bw.clicked.connect(self.run_wizard)
+        bn = QPushButton("🎉 وش الجديد")
+        bn.clicked.connect(lambda: (self.cfg.set("last_seen_version", "1.2.0"), self.show_whats_new()))
+        bp = QPushButton("🐞 بلّغ عن مشكلة")
+        bp.clicked.connect(self.report_problem)
         fu.addWidget(self.s_upd, 1)
         fu.addWidget(bu)
         fu.addWidget(bw)
+        fu.addWidget(bn)
+        fu.addWidget(bp)
         lay.addWidget(gu)
+
+        br = QPushButton("↩️ رجّع الإعدادات الافتراضية")
+        br.setObjectName("danger")
+        br.clicked.connect(self.reset_settings)
+        lay.addWidget(br)
 
         sv = QPushButton("💾 حفظ الإعدادات")
         sv.setObjectName("primary")
@@ -1345,6 +1807,49 @@ class MainWindow(QMainWindow):
         lay.addWidget(sv)
         lay.addStretch()
         return outer
+
+    # اللي يخص المستخدم نفسه ما ينمسح: الاسم، الحسابات، الماكرو، العدادات، الأسماء، التذكيرات
+    KEEP_ON_RESET = {"client_id", "assistant_name", "name_set", "wake_words", "mic_index",
+                     "obs_host", "obs_port", "obs_password", "scene_aliases", "source_aliases",
+                     "audio_aliases", "mic_input", "nicknames", "apps", "counters", "macros",
+                     "reminders", "pause_migrated_121", "learned", "last_seen_version"}
+
+    def reset_settings(self):
+        box = QMessageBox(self)
+        box.setLayoutDirection(Qt.RightToLeft)
+        box.setWindowTitle("رجوع للإعدادات الافتراضية")
+        box.setText("أرجّع كل الإعدادات مثل أول ما ثبّت البرنامج؟\n\n"
+                    "ما ينمسح: اسم المساعد، حساب تويتش، بيانات OBS، الماكرو، العدادات، الأسماء والتذكيرات.\n"
+                    "البرنامج بيعيد تشغيل نفسه بعدها.")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.button(QMessageBox.Yes).setText("رجّعها")
+        box.button(QMessageBox.No).setText("لا")
+        if box.exec() != QMessageBox.Yes:
+            return
+        import copy
+        from .config import DEFAULTS
+        if self.cfg.get("start_with_windows"):
+            try:
+                set_start_with_windows(False)
+            except Exception:
+                pass
+        for k, v in DEFAULTS.items():
+            if k not in self.KEEP_ON_RESET:
+                self.cfg.data[k] = copy.deepcopy(v)
+        self.cfg.save()
+        self.add_log("↩️ رجعت الإعدادات الافتراضية — أعيد التشغيل…", "ok")
+        self.core.restart_self()
+
+    def test_mic(self):
+        from .mictest import MicTestDialog
+        dlg = MicTestDialog(self, self.cfg, self.s_mic.currentData(), self.core.assistant_name)
+        if dlg.exec() and dlg.recommended:
+            i = min(range(self.s_pause.count()), key=lambda j: abs(self.s_pause.itemData(j) - dlg.recommended))
+            self.s_pause.setCurrentIndex(i)
+            self.cfg.set("mic_index", self.s_mic.currentData())
+            self.cfg.set("pause_seconds", self.s_pause.currentData())
+            self.core.listener.restart_mic()
+            self.add_log("🎤 طبّقت إعداد المايك المقترح", "ok")
 
     def capture_key(self):
         from . import keys
@@ -1377,6 +1882,7 @@ class MainWindow(QMainWindow):
         d["mic_index"] = self.s_mic.currentData()
         d["await_command_seconds"] = self.s_await.value()
         d["pause_seconds"] = self.s_pause.currentData()
+        d["game_mode"] = self.s_game.isChecked()
         d["start_listening_on_launch"] = self.s_autolisten.isChecked()
         d["sounds"] = self.s_sounds.isChecked()
         d["say_listening"] = self.s_say.isChecked()
@@ -1451,7 +1957,7 @@ def run(argv):
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setLayoutDirection(Qt.RightToLeft)
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(STYLE + _check_mark_qss())
     app.setQuitOnLastWindowClosed(False)
     app.setWindowIcon(make_icon())
     cfg = Config()

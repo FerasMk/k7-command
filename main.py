@@ -1,6 +1,7 @@
 """K7 COMMAND — voice control for Twitch streamers."""
 import sys
 import traceback
+import encodings.idna  # noqa: F401 — لازم يتحمّل من البداية؛ لو تحمّل من خيط ثاني يطلع «unknown encoding: idna»
 
 
 def close_previous_instance():

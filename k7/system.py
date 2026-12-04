@@ -128,12 +128,41 @@ def open_app(path: str):
         subprocess.Popen(["xdg-open", path])
 
 
+_KNOWN = {"Desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", "Downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+          "Documents": "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}", "Pictures": "{33E28130-4E1E-4676-835A-98395C3BC3BB}",
+          "Videos": "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}", "Music": "{4BD8D571-6D19-48D3-BE97-422220080E43}"}
+
+
+def known_folder(name):
+    """المسار الحقيقي لمجلد ويندوز (لو سطح المكتب داخل OneDrive مثلاً)."""
+    if sys.platform == "win32" and name in _KNOWN:
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                            ("Data4", ctypes.c_ubyte * 8)]
+            u = uuid.UUID(_KNOWN[name])
+            g = GUID(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+            ptr = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(ptr)) == 0:
+                path = ptr.value
+                ctypes.windll.ole32.CoTaskMemFree(ptr)
+                if path and os.path.isdir(path):
+                    return path
+        except Exception:
+            pass
+    return os.path.join(os.path.expanduser("~"), name)
+
+
 def screenshot() -> str:
     try:
         from PIL import ImageGrab
     except ImportError:
         raise SystemError_("مكتبة Pillow مو مثبتة")
-    folder = os.path.join(os.path.expanduser("~"), "Pictures", "K7 COMMAND")
+    folder = os.path.join(known_folder("Pictures"), "K7 COMMAND")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, datetime.datetime.now().strftime("K7_%Y-%m-%d_%H-%M-%S.png"))
     ImageGrab.grab(all_screens=True).save(path)
@@ -222,7 +251,7 @@ AR_APPS = {
     "المتصفح": "chrome", "ستيم": "steam", "سبوتيفاي": "spotify", "اوبس": "obs", "او بي اس": "obs",
     "تويتش": "twitch", "واتساب": "whatsapp", "واتس": "whatsapp", "تيليجرام": "telegram", "تلقرام": "telegram",
     "فايرفوكس": "firefox", "ايدج": "edge", "اوبرا": "opera", "الحاسبه": "calculator", "الالة الحاسبه": "calculator",
-    "حاسبه": "calculator", "المفكره": "notepad", "نوت باد": "notepad", "الرسام": "paint",
+    "حاسبه": "calculator", "الاله الحاسبه": "calculator", "الاله": "calculator", "المفكره": "notepad", "نوت باد": "notepad", "الرسام": "paint",
     "مدير المهام": "task manager", "تاسك منجر": "task manager", "الاعدادات": "settings", "اعدادات الجهاز": "settings",
     "فالورانت": "valorant", "فورتنايت": "fortnite", "روبلوكس": "roblox", "ماينكرافت": "minecraft",
     "ابيكس": "apex", "ايبكس": "apex", "فيفا": "fc", "روكيت ليق": "rocket league", "روكت ليق": "rocket league",
@@ -273,6 +302,8 @@ def build_app_index():
         if base:
             roots.append(os.path.join(base, sub))
     roots.append(os.path.join(os.path.expanduser("~"), "Desktop"))
+    if known_folder("Desktop") not in roots:
+        roots.append(known_folder("Desktop"))
     roots.append(os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Desktop"))
     found = {}
     for root in roots:
@@ -308,7 +339,8 @@ def app_score(spoken, app_name):
         if n not in AR_APPS and n.startswith(pre) and n[len(pre):] in AR_APPS:
             n = n[len(pre):]
             spoken = n
-    target = AR_APPS.get(n) or (n if not re.search(r"[\u0600-\u06FF]", n) else None)
+    known = AR_APPS.get(n) or AR_GAMES.get(n)
+    target = known or (n if not re.search(r"[\u0600-\u06FF]", n) else None)
     name_c = _compact(app_name)
     if not name_c:
         return 0.0
@@ -320,6 +352,9 @@ def app_score(spoken, app_name):
         elif t and t in name_c:
             best = 0.85
         best = max(best, difflib.SequenceMatcher(None, t, name_c).ratio())
+        if known:
+            # اسم معروف («قراند» = grand theft auto): لا نخمّن بالحروف، عشان ما يفتح برنامج ثاني بالغلط
+            return best - min(0.08, max(0, len(name_c) - len(t)) * 0.004)
     lat = _compact(to_latin(spoken)) if re.search(r"[\u0600-\u06FF]", spoken) else _compact(spoken)
     if lat:
         r = difflib.SequenceMatcher(None, lat, name_c).ratio()
@@ -391,8 +426,48 @@ def find_folder(spoken):
         kn = norm(k)
         kb = kn[2:] if kn.startswith("ال") else kn
         if n == kn or bare == kb:
-            return os.path.join(os.path.expanduser("~"), v)
+            return known_folder(v)
     return None
+
+
+# ألعاب باتل نت: «battlenet://Pro» يفتح صفحة اللعبة بس، هذا الكود يشغّلها فعلاً
+BLIZZARD_CODES = {"overwatch": "Pro", "diabloiv": "Fen", "diablo4": "Fen", "diabloiii": "D3", "diablo3": "D3",
+                  "diabloiiresurrected": "OSI", "worldofwarcraft": "WoW", "hearthstone": "WTCG",
+                  "heroesofthestorm": "Hero", "starcraftii": "S2", "starcraft2": "S2", "starcraft": "S1",
+                  "warcraftiii": "W3"}
+
+
+def _battlenet_exe():
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), r"C:\Program Files (x86)"):
+        if not base:
+            continue
+        for name in ("Battle.net.exe", "Battle.net Launcher.exe"):
+            p = os.path.join(base, "Battle.net", name)
+            if os.path.exists(p):
+                return p
+    return None
+
+
+def blizzard_code(name, uri=""):
+    m = re.match(r"^battlenet://(\w+)", uri or "", re.I)
+    if m:
+        return m.group(1)
+    c = _compact(name or "")
+    for key in sorted(BLIZZARD_CODES, key=len, reverse=True):
+        if c.startswith(key) or key in c:
+            return BLIZZARD_CODES[key]
+    return None
+
+
+def launch_game(name, uri):
+    """يشغّل اللعبة نفسها (مو بس يفتح المنصة)."""
+    other_store = re.match(r"^(?:steam|uplay|com\.epicgames|origin2?|riotclient|https?)", uri or "", re.I)
+    code = blizzard_code(name, uri) if not other_store else None
+    exe = _battlenet_exe() if code else None
+    if code and exe:
+        subprocess.Popen([exe, f"--exec=launch {code}"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
+    launch(uri)
 
 
 def launch(path):
@@ -445,12 +520,35 @@ def close_app(spoken):
             best = win[2]
         else:
             raise SystemError_(f"ما لقيت برنامج شغال باسم «{spoken}»")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    r = subprocess.run(["taskkill", "/im", best], capture_output=True, text=True, creationflags=flags)
-    _time.sleep(1.5)
-    if best in running_processes():
-        subprocess.run(["taskkill", "/im", best, "/f"], capture_output=True, text=True, creationflags=flags)
+    _close_exe(best)
     return best
+
+
+# برامج تختفي جنب الساعة بدل ما تتسكّر — لها طريقة خروج خاصة
+_EXIT_URIS = {"steam.exe": "steam://exit"}
+
+
+def _is_running(exe):
+    low = exe.lower()
+    return any(p.lower() == low for p in running_processes())
+
+
+def _close_exe(exe):
+    """يسكّر البرنامج فعلاً: خروج نظيف، ولو ظل شغال (راح جنب الساعة) نسكّره بالقوة مع كل عملياته."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    uri = _EXIT_URIS.get(exe.lower())
+    if uri:
+        try:
+            os.startfile(uri)
+        except Exception:
+            uri = None
+    if not uri:
+        subprocess.run(["taskkill", "/im", exe, "/t"], capture_output=True, text=True, creationflags=flags)
+    for _ in range(16 if uri else 6):
+        _time.sleep(0.5)
+        if not _is_running(exe):
+            return
+    subprocess.run(["taskkill", "/im", exe, "/t", "/f"], capture_output=True, text=True, creationflags=flags)
 
 
 def type_text(text):
@@ -481,14 +579,72 @@ def window_action(kind):
     _keys(combos[kind])
 
 
-def power(kind):
+_power_timer = None
+
+
+def power(kind, delay=None):
+    """lock / sleep / shutdown / restart / abort. delay (ثواني) = بعد كم يصير."""
+    global _power_timer
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    cmds = {"lock": ["rundll32.exe", "user32.dll,LockWorkStation"],
-            "shutdown": ["shutdown", "/s", "/t", "60"],
-            "restart": ["shutdown", "/r", "/t", "60"],
-            "abort": ["shutdown", "/a"],
-            "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"]}
-    subprocess.run(cmds[kind], creationflags=flags)
+    if kind == "abort":
+        if _power_timer is not None:
+            _power_timer.cancel()
+            _power_timer = None
+        subprocess.run(["shutdown", "/a"], creationflags=flags, capture_output=True)
+        return
+    if kind in ("shutdown", "restart"):
+        secs = 60 if delay is None else max(0, int(delay))
+        secs = min(secs, 315359999)
+        subprocess.run(["shutdown", "/s" if kind == "shutdown" else "/r", "/t", str(secs)],
+                       creationflags=flags, check=False)
+        return
+
+    def now():
+        if kind == "lock":
+            import ctypes
+            ctypes.windll.user32.LockWorkStation()
+        elif kind == "sleep":
+            # SetSuspendState عن طريق rundll32 يسوي سبات (Hibernate) بدل النوم عند كثير أجهزة
+            _ps("Add-Type -AssemblyName System.Windows.Forms; "
+                "[System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)")
+    if delay:
+        if _power_timer is not None:
+            _power_timer.cancel()
+        _power_timer = threading.Timer(int(delay), now)
+        _power_timer.daemon = True
+        _power_timer.start()
+    else:
+        now()
+
+
+def foreground_is_fullscreen():
+    """True when the window in front covers its whole monitor (لعبة أو فيديو بملء الشاشة)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd or hwnd in (user32.GetDesktopWindow(), user32.GetShellWindow()):
+            return False
+        cls = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls, 64)
+        if cls.value in ("Progman", "WorkerW", "Shell_TrayWnd"):
+            return False
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                        ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+        r = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(MONITORINFO)
+        user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(mi))
+        m = mi.rcMonitor
+        return r.left <= m.left and r.top <= m.top and r.right >= m.right and r.bottom >= m.bottom
+    except Exception:
+        return False
 
 
 # ================================================================ undo helpers
@@ -552,12 +708,15 @@ def kill_procs(procs):
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     procs = [p for p in procs if os.path.splitext(p)[0].lower() not in PROTECTED_PROCS]
     for p in procs:
-        subprocess.run(["taskkill", "/im", p], capture_output=True, text=True, creationflags=flags)
+        if p.lower() in _EXIT_URIS:
+            _close_exe(p)
+        else:
+            subprocess.run(["taskkill", "/im", p, "/t"], capture_output=True, text=True, creationflags=flags)
     _time.sleep(1.5)
-    still = set(running_processes())
+    still = {x.lower() for x in running_processes()}
     for p in procs:
-        if p in still:
-            subprocess.run(["taskkill", "/im", p, "/f"], capture_output=True, text=True, creationflags=flags)
+        if p.lower() in still:
+            subprocess.run(["taskkill", "/im", p, "/t", "/f"], capture_output=True, text=True, creationflags=flags)
     return ", ".join(procs)
 
 
@@ -969,6 +1128,7 @@ AR_GAMES = {
     "رينبو سكس": "rainbow six", "رينبو": "rainbow six", "رينبوسكس": "rainbow six", "سيج": "siege",
     "ار سكس": "rainbow six", "فورتنايت": "fortnite", "فالورانت": "valorant", "كود": "call of duty",
     "كول اوف ديوتي": "call of duty", "وار زون": "warzone", "وارزون": "warzone", "اوفرواتش": "overwatch",
+    "ديابلو فور": "diablo iv", "ديابلو 4": "diablo iv", "هيرثستون": "hearthstone", "واركرافت": "world of warcraft",
     "ابيكس": "apex legends", "ايبكس": "apex legends", "روكيت ليق": "rocket league", "روكت ليق": "rocket league",
     "روكيت ليج": "rocket league", "روكت ليج": "rocket league", "روكيت": "rocket league", "ليق اوف": "league of legends",
     "جي تي اي": "grand theft auto", "قراند": "grand theft auto", "ريد ديد": "red dead", "ماينكرافت": "minecraft",
@@ -1106,7 +1266,7 @@ def platform_in_text(n):
     return None
 
 
-def find_game(spoken, platform=None, threshold=0.66):
+def find_game(spoken, platform=None, threshold=0.66, allow_apps=True):
     """Returns {'name','uri','platform'} or None. Uses Arabic game nicknames + fuzzy matching."""
     n = norm(spoken)
     target = AR_GAMES.get(n)
@@ -1118,16 +1278,20 @@ def find_game(spoken, platform=None, threshold=0.66):
     query = target or spoken
     pools = [g for g in _games if platform and g["platform"] == platform] or list(_games)
     best, best_s = None, 0.0
+    import difflib
     for g in pools:
-        s = app_score(query, g["name"])
-        if target and _compact(target) in _compact(g["name"]):
-            s = max(s, 0.95)
+        if target:
+            # اسم معروف: نقارن بالاسم الإنجليزي بس (بدون تخمين حروف)، عشان «فالورانت» ما تفتح Fortnite
+            tc, gc = _compact(target), _compact(g["name"])
+            s = 0.95 if tc and tc in gc else difflib.SequenceMatcher(None, tc, gc).ratio()
+        else:
+            s = app_score(query, g["name"])
         if s > best_s:
             best, best_s = g, s
     if best and best_s >= threshold:
         return best
     # آخر محاولة: اختصارات البرامج العادية (لعبة بدون منصة معروفة)
-    found = find_app(query)
+    found = find_app(spoken) if allow_apps else None
     if found:
         return {"name": found[0], "uri": found[1], "platform": "app"}
     return None
@@ -1136,13 +1300,40 @@ def find_game(spoken, platform=None, threshold=0.66):
 def window_op(spoken, op):
     """minimize / maximize / restore / focus a specific app's window."""
     import ctypes
-    win = find_window(spoken)
+    user32 = ctypes.windll.user32
+    if norm(spoken) in ("لعبه", "اللعبه", "البرنامج", "برنامج", "هذا", "هذي", "اللي قدامي", "النافذه"):
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            raise SystemError_("ما فيه نافذة قدامك")
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, buf, 256)
+        win = (hwnd, buf.value or "النافذة")
+    else:
+        win = find_window(spoken)
     if not win:
         raise SystemError_(f"ما لقيت نافذة مفتوحة لـ«{spoken}»")
     hwnd = win[0]
-    user32 = ctypes.windll.user32
+    # برامج مثل ستيم: النافذة الظاهرة تتبع عملية ثانية (steamwebhelper) — نجمع كل نوافذ نفس البرنامج
+    group = [hwnd]
+    if len(win) > 2 and win[2]:
+        stem = os.path.splitext(win[2])[0].lower()
+        for h, title, exe in _top_windows():
+            es = os.path.splitext(exe)[0].lower()
+            if h != hwnd and stem not in PROTECTED_PROCS and (es == stem or es.startswith(stem) or
+                                                             (title and title == win[1] and es != "explorer")):
+                group.append(h)
+    if op != "minimize" and len(group) > 1:
+        from ctypes import wintypes
+
+        def area(h):
+            r = wintypes.RECT()
+            user32.GetWindowRect(h, ctypes.byref(r))
+            return (r.right - r.left) * (r.bottom - r.top)
+        hwnd = max(group, key=area)
     if op == "minimize":
-        user32.ShowWindow(hwnd, 6)
+        for h in group:
+            user32.PostMessageW(h, 0x0112, 0xF020, 0)  # WM_SYSCOMMAND / SC_MINIMIZE (النوافذ المرسومة بنفسها)
+            user32.ShowWindow(h, 6)
     elif op == "maximize":
         user32.ShowWindow(hwnd, 3)
         focus_window(hwnd)

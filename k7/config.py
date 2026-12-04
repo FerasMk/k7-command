@@ -6,7 +6,7 @@ import sys
 import threading
 
 APP_NAME = "K7 COMMAND"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.4"
 
 # مستودع GitHub اللي فيه الإصدارات (Releases) — البرنامج يتحقق منه للتحديثات
 UPDATE_REPO = "FerasMk/k7-command"
@@ -82,7 +82,8 @@ DEFAULTS = {
     "mic_index": None,
     "await_command_seconds": 8,
     "say_listening": False,
-    "pause_seconds": 0.45,
+    "pause_seconds": 0.7,
+    "game_mode": True,        # وقت اللعب بملء الشاشة: الاسم لازم يكون أول الكلام
     "overlay": True,          # المؤشر الصغير فوق الشاشة
     "discord_mute_key": "",   # لو حطيت اختصار عام في الديسكورد (Keybinds) اكتبه هنا، مثل ctrl+alt+m
     "discord_deafen_key": "",
@@ -124,6 +125,7 @@ DEFAULTS = {
     "volume_step": 5,
     # الأسماء
     "nicknames": {},  # "عبودي" -> "abood_tv"
+    "learned": {},    # «علّمني»: الجملة اللي يقولها -> الأمر اللي يفهمه البرنامج
     "apps": {"ديسكورد": "", "ستيم": ""},  # الاسم المنطوق -> مسار البرنامج
     # العدادات
     "counters": {
@@ -177,6 +179,11 @@ class Config:
                     # أوامر جديدة تنضاف شغالة
                     for k in COMMAND_GROUPS:
                         self.data["enabled_commands"].setdefault(k, True)
+                    # 1.2.1: الافتراضي القديم 0.45 كان يقطع آخر الكلام
+                    if not self.data.get("pause_migrated_121"):
+                        if float(self.data.get("pause_seconds", 0.7) or 0.7) < 0.6:
+                            self.data["pause_seconds"] = 0.7
+                        self.data["pause_migrated_121"] = True
                 except Exception:
                     pass
             if not self.data.get("client_id"):

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K7 COMMAND — تحكّم بجهازك وبثك بصوتك</title>
+<meta name="description" content="برنامج ويندوز مجاني بالعربي: تنادي المساعد باسمه وتقول الأمر — يفتح البرامج والألعاب، يتحكم في OBS وتويتش، والصوت والنوافذ.">
+<style>
+  :root{--bg:#0d0b14;--card:#16131f;--line:#2a2438;--txt:#ece9f5;--mut:#a39cb8;--acc:#8b5cf6;--acc2:#c4a7ff;--ok:#34d399}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic",sans-serif;background:var(--bg);color:var(--txt);line-height:1.8}
+  a{color:var(--acc2)}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+  header{padding:22px 0;display:flex;align-items:center;justify-content:space-between}
+  .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:.5px}
+  .logo b{background:var(--acc);color:#fff;border-radius:10px;padding:2px 9px;font-size:15px}
+  .hero{padding:56px 0 40px;text-align:center}
+  .hero h1{font-size:clamp(30px,5vw,50px);line-height:1.35;margin:0 0 14px}
+  .hero h1 span{color:var(--acc2)}
+  .hero p{color:var(--mut);font-size:19px;max-width:640px;margin:0 auto 30px}
+  .btn{display:inline-flex;align-items:center;gap:10px;background:var(--acc);color:#fff;text-decoration:none;font-weight:700;
+       font-size:19px;padding:15px 30px;border-radius:14px;box-shadow:0 10px 30px rgba(139,92,246,.35);transition:transform .15s}
+  .btn:hover{transform:translateY(-2px)}
+  .sub{color:var(--mut);font-size:14px;margin-top:12px}
+  .voice{margin:40px auto 0;max-width:560px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 22px;text-align:right}
+  .say{display:flex;gap:10px;align-items:flex-start;margin:8px 0}
+  .say .who{flex:0 0 auto;font-size:13px;color:var(--mut);width:64px}
+  .say .bubble{background:#211c2e;border-radius:12px;padding:6px 12px}
+  .say.k7 .bubble{background:rgba(52,211,153,.12);color:var(--ok)}
+  h2{font-size:28px;margin:60px 0 18px;text-align:center}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+  .card .ic{font-size:28px}
+  .card h3{margin:6px 0 4px;font-size:18px}
+  .card p{margin:0;color:var(--mut);font-size:15px}
+  .cmds{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+  .cmds span{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:15px}
+  ol.steps{counter-reset:s;list-style:none;padding:0;max-width:720px;margin:0 auto}
+  ol.steps li{counter-increment:s;position:relative;padding:14px 58px 14px 16px;margin-bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+  ol.steps li::before{content:counter(s);position:absolute;right:14px;top:14px;width:30px;height:30px;border-radius:50%;background:var(--acc);display:grid;place-items:center;font-weight:800}
+  .note{color:var(--mut);font-size:14px}
+  details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:10px auto;max-width:720px}
+  summary{cursor:pointer;font-weight:700}
+  details p{color:var(--mut);margin:8px 0 0}
+  footer{color:var(--mut);text-align:center;padding:50px 0 30px;font-size:14px}
+  kbd{background:#211c2e;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><b>K7</b> COMMAND</div>
+    <a href="https://github.com/FerasMk/k7-command">GitHub</a>
+  </header>
+
+  <section class="hero">
+    <h1>نادِه باسمه… <span>وجهازك ينفّذ</span></h1>
+    <p>برنامج ويندوز مجاني بالعربي. تختار له اسم، تناديه، وتقول الأمر: يفتح البرامج والألعاب، يتحكم في OBS وتويتش، والصوت، والنوافذ والشاشات.</p>
+    <a class="btn" id="dl" href="https://github.com/FerasMk/k7-command/releases/latest/download/K7-COMMAND-Setup.exe">⬇️ حمّل البرنامج مجاناً</a>
+    <div class="sub">لويندوز 10 و 11 · <span id="ver">آخر نسخة</span> · <a href="https://github.com/FerasMk/k7-command/releases/latest">وش الجديد</a></div>
+
+    <div class="voice">
+      <div class="say"><div class="who">أنت</div><div class="bubble">«شهاب، شغّل روكيت ليق»</div></div>
+      <div class="say k7"><div class="who">K7</div><div class="bubble">✓ شغّلت Rocket League من ستيم</div></div>
+      <div class="say"><div class="who">أنت</div><div class="bubble">«شهاب، حوّل على البرب واكتم المايك»</div></div>
+      <div class="say k7"><div class="who">K7</div><div class="bubble">✓ حوّلت المشهد · ✓ كتمت المايك</div></div>
+    </div>
+  </section>
+
+  <h2>وش يقدر يسوي؟</h2>
+  <div class="grid">
+    <div class="card"><div class="ic">🖥️</div><h3>الجهاز كله</h3><p>يفتح ويسكّر أي برنامج أو مجلد أو موقع بدون ما تسجّله، ويصغّر النوافذ وينقلها بين الشاشات.</p></div>
+    <div class="card"><div class="ic">🎮</div><h3>الألعاب</h3><p>يعرف ألعابك في ستيم وإيبك ويوبي سوفت وباتل نت، ويشغّلها بالاسم العربي: «شغّل قراند».</p></div>
+    <div class="card"><div class="ic">🎬</div><h3>OBS</h3><p>يحوّل المشاهد، يكتم المايك، يخفي ويظهر السورسات، ويبدأ التسجيل ويحفظ الريبلاي.</p></div>
+    <div class="card"><div class="ic">🟣</div><h3>تويتش</h3><p>كليب، عنوان، لعبة، تصويت، تايم أوت، رِيد، شاوت أوت، وقراءة الشات بصوت. تربط حسابك بضغطة.</p></div>
+    <div class="card"><div class="ic">🌐</div><h3>المتصفح</h3><p>«سكّر صفحات اليوتيوب»، «روح للصفحة الثالثة»، «رجّع الصفحة اللي سكّرتها» في أي متصفح.</p></div>
+    <div class="card"><div class="ic">🔤</div><h3>اختصاراتك</h3><p>كلمة وحدة تسوي أكثر من شي. وإذا ما فهم أمر تعلّمه، ومن بعدها يفهمه على طول.</p></div>
+    <div class="card"><div class="ic">⏰</div><h3>وقت وتذكير</h3><p>مؤقت للبث، «ذكّرني بعد ساعة»، «طفّ الجهاز بعد نص ساعة»، «كم الساعة».</p></div>
+    <div class="card"><div class="ic">↩️</div><h3>تراجع</h3><p>غلط؟ قل «رجّع» أو «قفّله» ويتراجع عن آخر شي سوّاه.</p></div>
+  </div>
+
+  <h2>أوامر تقدر تقولها</h2>
+  <div class="cmds">
+    <span>افتح الحاسبة</span><span>شغّل باندريتا سوبر ماريو</span><span>انقل ديسكورد للشاشة الثانية</span>
+    <span>وطّ صوت الديسكورد</span><span>سوّ كليب</span><span>اكتب في الشات هلا والله</span>
+    <span>حوّل على البرب</span><span>سكّر الصفحة الخامسة</span><span>ذكّرني بعد 10 دقايق أطلع الأكل</span>
+    <span>مؤقت ربع ساعة</span><span>خل الصوت على 40</span><span>قفّل الشاشة</span>
+  </div>
+
+  <h2>التثبيت</h2>
+  <ol class="steps">
+    <li>حمّل <b>K7-COMMAND-Setup.exe</b> من الزر فوق وشغّله. يتثبّت لحاله ويطلع لك اختصار على سطح المكتب.</li>
+    <li>لو طلعت رسالة زرقا <b>«Windows protected your PC»</b>: اضغط <b>More info</b> ثم <b>Run anyway</b>. هذا لأن البرنامج جديد وما عليه توقيع مدفوع.</li>
+    <li>لو طلعت رسالة <b>«التحكم الذكي في التطبيقات حظر…»</b>: افتح <b>أمان Windows ← التحكم في التطبيقات والمتصفح ← إعدادات التحكم الذكي</b> واختر <b>إيقاف</b>، ثبّت البرنامج، وبعدها تقدر ترجّعها (في ويندوز المحدّث).</li>
+    <li>أول ما يفتح يسألك وش تبي تسمّيه، ويجرّب معك المايك. خلاص، ناده!</li>
+  </ol>
+  <p class="note" style="text-align:center">التحديثات توصلك من داخل البرنامج: زر «🔄 التحديثات».</p>
+
+  <h2>أسئلة</h2>
+  <details><summary>البرنامج مجاني؟</summary><p>إيه، مجاني بالكامل. فيه خيار اختياري تربطه بالذكاء الاصطناعي بمفتاحك الخاص، وتكلفته قليلة جداً وعليك أنت.</p></details>
+  <details><summary>يسمع كل كلامي؟</summary><p>ما ينفّذ ولا يسجّل إلا الكلام اللي يجي بعد اسمه، أو وأنت ضاغط زر الكلام (F8). الكلام العادي يتجاهله.</p></details>
+  <details><summary>يحتاج إنترنت؟</summary><p>إيه، تحويل الصوت لكلام يصير عن طريق خدمة قوقل للكلام.</p></details>
+  <details><summary>يسبب باند في الألعاب؟</summary><p>لا. ما يحقن شي في الألعاب ولا يقرأ ذاكرتها، يقرأ حالة الزر بس مثل أي برنامج عادي.</p></details>
+  <details><summary>لقيت مشكلة، وش أسوي؟</summary><p>من الإعدادات اضغط «🐞 بلّغ عن مشكلة»، اكتب وش صار، وأرسله لنا في ديسكورد (<b>vr4s</b>) أو في GitHub.</p></details>
+
+  <footer>K7 COMMAND · صُنع بالعربي · <a href="https://github.com/FerasMk/k7-command">الكود على GitHub</a></footer>
+</div>
+<script>
+  // رقم آخر نسخة من GitHub
+  fetch("https://api.github.com/repos/FerasMk/k7-command/releases/latest")
+    .then(r => r.ok ? r.json() : null)
+    .then(d => { if (d && d.tag_name) document.getElementById("ver").textContent = "النسخة " + d.tag_name.replace(/^v/, ""); })
+    .catch(() => {});
+</script>
+</body>
+</html>

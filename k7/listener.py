@@ -36,7 +36,8 @@ class Listener(threading.Thread):
         self.active = threading.Event()
         self._quit = threading.Event()
         self._restart = threading.Event()
-        self._pool = ThreadPoolExecutor(max_workers=3)
+        # عامل واحد: النتائج ترجع بنفس ترتيب الكلام (الاسم قبل الأمر)، والاتصال واحد أصلاً
+        self._pool = ThreadPoolExecutor(max_workers=1)
         self._ptt_down = False
         self._ptt_touched = False
         self._hooks = []
@@ -111,14 +112,16 @@ class Listener(threading.Thread):
     def _session(self):
         rec = sr.Recognizer()
         rec.dynamic_energy_threshold = True
-        pause = float(self.cfg.get("pause_seconds", 0.45) or 0.45)
+        pause = float(self.cfg.get("pause_seconds", 0.7) or 0.7)
         rec.pause_threshold = max(0.25, min(1.2, pause))
-        rec.non_speaking_duration = min(0.3, rec.pause_threshold)
+        rec.non_speaking_duration = min(0.4, rec.pause_threshold)
         mic = sr.Microphone(device_index=self.cfg.get("mic_index"))
         self._restart.clear()
         with mic as source:
             self.on_status("calibrating")
             rec.adjust_for_ambient_noise(source, duration=0.8)
+            # حد الصوت يتكيّف مع الضجة، بس ما نخليه يرتفع لدرجة إن آخر الكلمة الهادية تنحسب سكوت
+            base = max(rec.energy_threshold, 60)
             self.on_status("listening")
             while self.active.is_set() and not self._quit.is_set() and not self._restart.is_set():
                 mode = self.cfg.get("listen_mode", "both")
@@ -132,8 +135,9 @@ class Listener(threading.Thread):
                     source.stream.read(source.CHUNK)
                     continue
                 self._ptt_touched = False
+                rec.energy_threshold = min(max(rec.energy_threshold, base * 0.8), base * 2.5)
                 try:
-                    audio = rec.listen(source, timeout=1, phrase_time_limit=8)
+                    audio = rec.listen(source, timeout=1, phrase_time_limit=10)
                 except sr.WaitTimeoutError:
                     continue
                 if self._ptt_touched and mode == "both":

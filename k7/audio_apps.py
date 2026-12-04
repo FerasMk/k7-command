@@ -66,3 +66,29 @@ def change(spoken, delta=None, absolute=None, mute=None):
     if mute is not None:
         return f"{name}: {'مكتوم' if mute else 'رجع الصوت'}"
     return f"{name}: {level}%"
+
+
+def set_master(percent):
+    """صوت الجهاز كله على نسبة معيّنة (0-100)."""
+    try:
+        import comtypes
+        try:
+            comtypes.CoInitialize()
+        except OSError:
+            pass
+        from pycaw.pycaw import AudioUtilities
+    except ImportError:
+        raise SystemError_("مكتبة pycaw مو مثبتة")
+    dev = AudioUtilities.GetSpeakers()
+    vol = getattr(dev, "EndpointVolume", None)
+    if vol is None:  # نسخ pycaw القديمة
+        from ctypes import POINTER, cast
+        from comtypes import CLSCTX_ALL
+        from pycaw.pycaw import IAudioEndpointVolume
+        iface = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
+        vol = cast(iface, POINTER(IAudioEndpointVolume))
+    p = max(0, min(100, int(percent)))
+    if p > 0:
+        vol.SetMute(0, None)
+    vol.SetMasterVolumeLevelScalar(p / 100.0, None)
+    return f"صوت الجهاز {p}%"

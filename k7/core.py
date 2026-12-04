@@ -26,7 +26,9 @@ WAKE_EXTRA = re.compile(r"(?:^|\s)(?:يا\s+)?(?:(?:k|ok|key|kay|ki|kia|كي|ك�
 WAKE_LEADING = re.compile(r"^(?:7|سفن|سيفن|seven)(?=\s)")
 
 
-NO_HISTORY = {"sequence", "undo", "close_last", "error", "wait", "say", "read_chat", "counter_get", "close_folder",
+NO_HISTORY = {"va_numbers", "va_grid", "va_click", "mouse", "scroll", "sys_status", "ping", "video", "dictation",
+              "cmd_mode", "monitors_off", "recycle_empty", "recycle_open", "find_file", "rename", "close_others",
+              "sequence", "undo", "close_last", "error", "wait", "say", "read_chat", "counter_get", "close_folder",
               "close_procs", "close_tab_browser", "reopen_tabs"}
 OPEN_KINDS = {"open_any", "open_app", "game", "website", "youtube", "spotify", "search_google", "search_youtube"}
 
@@ -58,11 +60,21 @@ class Core:
                                  self._on_unclear)
         self.listen_state = "off"
         self.await_until = 0.0
+        # التحكم الكامل بالصوت
+        self.va_mode = None        # "numbers" / "grid"
+        self.va_items = {}
+        self.va_stack = []         # مربعات الشبكة (عشان «ارجع»)
+        self.va_until = 0.0
+        self.cmd_mode_until = 0.0  # «وضع الأوامر»: بدون ما تعيد الاسم
+        self.dictation = False     # «وضع الكتابة»
+        self._dict_typed = []
         self.pending = None
         self._pending_lock = threading.Lock()
         self._timer_stop = threading.Event()
         self._timer_thread = None
         self.history = collections.deque(maxlen=30)  # الأوامر اللي تنفذت (للتراجع)
+        self._rem_lock = threading.Lock()
+        self._partial = ""
 
     # ================================================================ lifecycle
     def start(self):
@@ -180,9 +192,23 @@ class Core:
                 best = (m.start(), m.end())
         if not best:
             return False, ""
+        if best[0] > 0 and self._game_mode_now():
+            # وضع اللعب: الاسم لازم يكون أول الكلام، عشان سوالفك مع ربعك ما تتنفذ أوامر
+            return False, ""
         end = best[1]
         rest = text[idx[end]:] if end < len(idx) else ""
         return True, rest.strip(" ،,.:!-")
+
+    _fs_cache = (0.0, False)
+
+    def _game_mode_now(self):
+        if not self.cfg.get("game_mode", True):
+            return False
+        t, val = self._fs_cache
+        if time.time() - t > 1.5:
+            val = system.foreground_is_fullscreen()
+            self._fs_cache = (time.time(), val)
+        return val
 
     ECHO = {"اسمعك", "اسمعك قل الامر", "قل الامر", "اسمعك قول الامر"}
 
@@ -202,8 +228,14 @@ class Core:
                 self.ui.log(f"🎙️ {text}", "heard")
                 self.resolve_pending(True)
                 return
+        if self.dictation:
+            self._dictate(after if found else text)
+            return
+        free = (self.va_mode and time.time() < self.va_until) or time.time() < self.cmd_mode_until
         if ptt:
             command = after if found else text
+        elif free and not found:
+            command = text
         elif found:
             command = after
             if not command:
@@ -217,17 +249,318 @@ class Core:
         elif time.time() < self.await_until:
             command = text
         else:
+            self._partial = ""
             return  # كلام عادي — ما نسجله ولا ننفذه
+        # كمّل أمر انقطع قبل («افتح» … «الحاسبة»)
+        partial = getattr(self, "_partial", "")
+        self._partial = ""
+        if partial and not ptt and command and not found:
+            command = f"{partial} {command}"
+        elif partial and found and command:
+            pass
+        cut = self._incomplete(command)
+        if cut is not None and not ptt:
+            self._partial = cut
+            self.await_until = time.time() + float(self.cfg.get("await_command_seconds", 8))
+            self._ov("wake", f"{cut}… كمّل")
+            self.ui.log(f"👂 «{cut}»… كمّل الأمر", "info")
+            return
         self.await_until = 0
         lat = getattr(self.listener, "last_latency", 0) or 0
         self.ui.log(f"🎙️ {command}" + (f"   ⏱️ {lat:.1f}ث" if lat else ""), "heard")
         self.handle_command(command)
 
+    def _incomplete(self, command):
+        """If the phrase got cut («افتح» or «افتح الح»), returns the usable start to wait on."""
+        from .parser import COMMAND_VERBS
+        words = norm(command).split()
+        if not words:
+            return None
+        raw = command.split()
+        last = words[-1]
+        # آخر كلمة مقطوعة: «ال» + حرف أو حرفين
+        if len(words) >= 2 and last.startswith("ال") and len(last) <= 4 and words[0] in COMMAND_VERBS:
+            if len(words) == 2:
+                return " ".join(raw[:-1]) if len(raw) == len(words) else words[0]
+        # «خلي صوت المقطع …» والرقم ما وصل
+        if re.fullmatch(r"(?:(?:خل|خلي|حط|حطي)\s+)?صوت\s+(?:ال)?(?:مقطع|فيديو|فديو|بث|ستريم)(?:\s+(?:علي|ع|الي))?",
+                        norm(command)):
+            return command.strip()
+        if len(words) == 1 and words[0] in COMMAND_VERBS:
+            try:
+                a = self.parser.parse(command)
+            except Exception:
+                a = None
+            if a is None or a.kind == "error":
+                return command.strip()
+        return None
+
     # ================================================================ commands
     def handle_command(self, command):
         self.pool.submit(self._handle_command, command)
 
+    def _learned(self, command):
+        """A phrase the user taught («علّمني») -> the command it stands for."""
+        learned = self.cfg.get("learned") or {}
+        if not learned:
+            return None
+        key = norm(command)
+        for phrase, target in learned.items():
+            if norm(phrase) == key:
+                return target
+        from .textnorm import similarity
+        best, best_s = None, 0.0
+        for phrase, target in learned.items():
+            sc = similarity(key, phrase)
+            if sc > best_s:
+                best, best_s = target, sc
+        return best if best_s >= 0.9 else None
+
+    def _not_understood(self, command):
+        from .voiceaccess import spoken_number
+        offer = getattr(self.ui, "offer_teach", None)
+        if spoken_number(command) is not None:
+            return  # رقم لحاله (للأرقام أو الشبكة) — ما يحتاج «علّمني»
+        if offer and command and len(command) <= 80:
+            offer(command)
+
+    def _exec_va(self, k, p):
+        from . import voiceaccess as va
+        if k == "va_numbers":
+            self._va_hide()
+            items = va.clickables()
+            if not items:
+                raise ValueError("ما لقيت أشياء تنضغط في النافذة هذي — جرّب «الشبكة»")
+            items.sort(key=lambda it: (it[1] // 12, it[0]))
+            self.va_items = {i + 1: it[:4] for i, it in enumerate(items)}
+            self.va_mode = "numbers"
+            self.va_until = time.time() + 90
+            self.ui.marks_numbers([(num, r) for num, r in self.va_items.items()])
+            return f"{len(items)} رقم — قل الرقم (أو «دبل كليك ٥»، «خلاص»)"
+        if k == "va_grid":
+            self._va_hide()
+            _dev, mon, _work = va.active_monitor()
+            region = (mon[0], mon[1], mon[2] - mon[0], mon[3] - mon[1])
+            self.va_stack = [region]
+            self.va_mode = "grid"
+            self.va_until = time.time() + 90
+            self.ui.marks_grid(region)
+            return "قل رقم المربع، وبعدها «اضغط» أو «دبل كليك» أو «كليك يمين»"
+        if k == "va_click":
+            if p.get("name"):
+                return "ضغطت على " + va.click_by_name(p["name"], button=p.get("button", "left"),
+                                                    double=p.get("double", False))
+            va.click(button=p.get("button", "left"), double=p.get("double", False))
+            return None
+        if k == "mouse":
+            if p["op"] == "move":
+                va.move_by(p.get("dx", 0), p.get("dy", 0))
+            elif p["op"] == "down":
+                va.mouse_down()
+                return "ماسك — حرّك الماوس وقل «افلت»"
+            elif p["op"] == "up":
+                va.mouse_up()
+            return None
+        if k == "scroll":
+            va.scroll(p["clicks"])
+            return None
+        if k == "arrange":
+            win = system.find_window(p["name"])
+            if not win:
+                raise ValueError(f"ما لقيت نافذة مفتوحة لـ«{p['name']}»")
+            va.arrange(win[0], p["where"])
+            return win[1][:50]
+        if k == "close_others":
+            closed = va.close_all_except(p.get("keep") or [])
+            return ("سكّرت: " + "، ".join(closed)) if closed else "ما فيه شي أسكّره"
+        if k == "recycle_empty":
+            va.empty_recycle_bin()
+            return "السلة فاضية"
+        if k == "recycle_open":
+            va.open_recycle_bin()
+            return None
+        if k == "latest_download":
+            return va.latest_download()
+        if k == "find_file":
+            found = va.find_file(p["name"])
+            return found or "ما لقيته بالضبط — فتحت لك بحث ويندوز"
+        if k == "rename":
+            va.rename_selected(p["name"])
+            return None
+        if k == "monitors_off":
+            threading.Thread(target=va.monitors_off, daemon=True).start()
+            return "حرّك الماوس عشان ترجع"
+        if k == "sys_status":
+            st = va.system_status()
+            msg = f"المعالج {st['cpu']}٪، والرام {st['ram_pct']}٪ ({st['ram_used']:.1f} من {st['ram_total']:.0f} جيجا)"
+            if st.get("top"):
+                msg += f"، وأكثر شي ياكل رام: {st['top'][0]} ({st['top'][1]:.1f} جيجا)"
+            self.speaker.say(msg)
+            return msg
+        if k == "ping":
+            ms = va.ping_ms()
+            verdict = "ممتاز" if ms < 40 else "زين" if ms < 80 else "متوسط" if ms < 150 else "بطيء"
+            msg = f"البنق تقريباً {ms} ملي ثانية — {verdict}"
+            self.speaker.say(msg)
+            return msg
+        if k == "video":
+            return va.video_control(p["op"], p.get("value"))
+        if k == "dictation":
+            self.dictation = True
+            self._dict_typed = []
+            self._ov("wake", "⌨️ وضع الكتابة — قل «وقّف الكتابة» لما تخلص")
+            return "أي شي تقوله ينكتب. قل «نقطة»، «فاصلة»، «سطر جديد»، «امسح»، «أرسل»، و«وقّف الكتابة» لما تخلص"
+        if k == "cmd_mode":
+            self.cmd_mode_until = time.time() + 300
+            self._ov("wake", "🎙️ وضع الأوامر — قل الأوامر بدون الاسم")
+            return "قل الأوامر بدون ما تناديني، ولما تخلص قل «خلاص» (يطلع لحاله بعد ٥ دقايق سكوت)"
+        return None
+
+    # ---------------------------------------------------------------- full voice control
+    def _va_hide(self):
+        self.va_mode = None
+        self.va_items = {}
+        self.va_stack = []
+        hide = getattr(self.ui, "marks_hide", None)
+        if hide:
+            hide()
+
+    def _va_command(self, command):
+        """أوامر الأرقام والشبكة لما تكون ظاهرة. يرجّع True لو استخدمها."""
+        from . import voiceaccess as va
+        n = norm(command)
+        if re.fullmatch(r"(?:خلاص|الغ|الغي|سكر|سكرها|اخف|اخفي|اخفها|طلع|cancel|close)(?:\s+(?:ال)?(?:ارقام|شبكه))?|"
+                        r"(?:اخف|سكر)\s+(?:ال)?(?:ارقام|شبكه)", n):
+            self._va_hide()
+            self.ui.log("🔢 سكّرت", "info")
+            return True
+        how = "left"
+        double = False
+        m = re.match(r"^(دبل كليك|كليك مرتين|اضغط مرتين|كليك يمين|اضغط يمين|كليك|اضغط|انقر|دوس|حرك الماوس|حط الماوس|"
+                     r"ودي الماوس)(?:\s+(?:علي|ع|هنا|في))?\s*(.*)$", n)
+        rest = n
+        if m:
+            verb = m.group(1)
+            rest = m.group(2).strip()
+            double = verb in ("دبل كليك", "كليك مرتين", "اضغط مرتين")
+            how = "right" if verb in ("كليك يمين", "اضغط يمين") else ("move" if "ماوس" in verb else "left")
+        num = va.spoken_number(rest) if rest else None
+        if self.va_mode == "numbers":
+            if num is None or num not in self.va_items:
+                return False
+            x, y, w, h = self.va_items[num]
+            self._va_hide()
+            if how == "move":
+                va.move_to(x + w // 2, y + h // 2)
+            else:
+                va.click(x + w // 2, y + h // 2, button=how, double=double)
+            self.ui.log(f"🔢 {'دبل كليك' if double else 'كليك يمين' if how == 'right' else 'ضغطت'} على {num}", "ok")
+            self.sounds.play("ok")
+            return True
+        if self.va_mode == "grid":
+            x, y, w, h = self.va_stack[-1]
+            if rest in ("ارجع", "رجع", "ورا") or n in ("ارجع", "رجع"):
+                if len(self.va_stack) > 1:
+                    self.va_stack.pop()
+                self.ui.marks_grid(self.va_stack[-1])
+                self.va_until = time.time() + 90
+                return True
+            if num is not None and 1 <= num <= 9 and not (m and not rest):
+                r, c = (num - 1) // 3, (num - 1) % 3
+                cw, ch = w / 3, h / 3
+                region = (int(x + c * cw), int(y + r * ch), max(1, int(cw)), max(1, int(ch)))
+                self.va_stack.append(region)
+                self.va_until = time.time() + 90
+                if m and how != "move":  # «اضغط ٥» = ادخل المربع واضغط وسطه على طول
+                    self._va_hide()
+                    va.click(region[0] + region[2] // 2, region[1] + region[3] // 2, button=how, double=double)
+                    self.ui.log(f"🎯 ضغطت في المربع {num}", "ok")
+                    return True
+                self.ui.marks_grid(region)
+                va.move_to(region[0] + region[2] // 2, region[1] + region[3] // 2)
+                return True
+            if m and not rest:
+                cx, cy = x + w // 2, y + h // 2
+                self._va_hide()
+                if how == "move":
+                    va.move_to(cx, cy)
+                else:
+                    va.click(cx, cy, button=how, double=double)
+                self.ui.log("🎯 تم", "ok")
+                self.sounds.play("ok")
+                return True
+        return False
+
+    _PUNCT = {"نقطه": ".", "فاصله": "،", "فاصله منقوطه": "؛", "علامه استفهام": "؟", "علامه تعجب": "!",
+              "نقطتين": ":", "قوس": "(", "سكر القوس": ")", "شرطه": "-"}
+
+    def _dictate(self, text):
+        from . import voiceaccess as va
+        n = norm(text)
+        if re.fullmatch(r"(?:وقف|اوقف|خلاص|انهي|سكر|طلع من|اطلع من)\s*(?:وضع\s+)?(?:ال)?(?:كتابه|املاء)?|خلاص|بس", n):
+            self.dictation = False
+            self._dict_typed = []
+            self.ui.log("⌨️ طلعت من وضع الكتابة", "ok")
+            self._ov("ok", "طلعت من وضع الكتابة")
+            return
+        try:
+            if n in ("امسح اخر كلمه", "امسح الكلمه", "احذف اخر كلمه"):
+                system.press("ctrl+backspace")
+            elif n in ("امسح", "امسح الجمله", "امسح اللي كتبته", "احذف الجمله", "تراجع"):
+                last = self._dict_typed.pop() if self._dict_typed else ""
+                for _ in range(len(last)):
+                    system.press("backspace")
+            elif n in ("سطر جديد", "سطر", "انزل سطر"):
+                system.press("shift+enter")
+            elif n in ("ارسل", "ارسلها", "انتر", "ارسل الرساله"):
+                system.press("enter")
+                self._dict_typed = []
+            else:
+                out = []
+                words = text.split()
+                i = 0
+                while i < len(words):
+                    two = norm(" ".join(words[i:i + 2])) if i + 1 < len(words) else ""
+                    one = norm(words[i])
+                    if two in self._PUNCT:
+                        out.append(self._PUNCT[two])
+                        i += 2
+                        continue
+                    if one in self._PUNCT:
+                        out.append(self._PUNCT[one])
+                    else:
+                        out.append((" " if out and out[-1] not in ("\n",) else "") + words[i])
+                    i += 1
+                chunk = "".join(out).replace(" .", ".").replace(" ،", "،").replace(" ؟", "؟").replace(" !", "!")
+                if self._dict_typed:
+                    chunk = " " + chunk
+                system.type_text(chunk)
+                self._dict_typed.append(chunk)
+            self.ui.log(f"⌨️ {text}", "heard")
+        except Exception as e:
+            self.ui.log(f"❌ ما قدرت أكتب: {e}", "error")
+
     def _handle_command(self, command):
+        if self.va_mode and time.time() < self.va_until:
+            try:
+                if self._va_command(command):
+                    return
+            except Exception as e:
+                self.ui.log(f"❌ {e}", "error")
+                return
+        elif self.va_mode:
+            self._va_hide()
+        if time.time() < self.cmd_mode_until:
+            if re.fullmatch(r"(?:خلاص|بس|اطلع من وضع (?:ال)?اوامر|وقف وضع (?:ال)?اوامر|سكر وضع (?:ال)?اوامر)", norm(command)):
+                self.cmd_mode_until = 0
+                self.ui.log("🎙️ طلعت من وضع الأوامر — نادني بالاسم مثل العادة", "ok")
+                self._ov("ok", "طلعت من وضع الأوامر")
+                return
+            self.cmd_mode_until = time.time() + 300
+        taught = self._learned(command)
+        if taught:
+            self.ui.log(f"📚 «{command}» = «{taught}»", "info")
+            command = taught
         self._ov("working", command)
         from .parser import split_commands, NO_SPLIT_KINDS
         parts = split_commands(command)
@@ -249,12 +582,19 @@ class Core:
         except Exception as e:
             self.ui.log(str(e), "error")
             action = None
+        if action is None and time.time() < self.cmd_mode_until:
+            self.ui.log(f"💬 «{command}» (مو أمر)", "info")
+            return
         if action is None:
             self.ui.log(f"🤔 ما فهمت الأمر: «{command}»", "warn")
             self.sounds.play("error")
             self._ov("error", f"ما فهمت: {command}")
+            if not taught:
+                self._not_understood(command)
             return
         self.dispatch(action)
+        if action.kind == "error" and not taught:
+            self._not_understood(command)
 
     def dispatch(self, action: Action):
         if action.kind == "error":
@@ -495,6 +835,9 @@ class Core:
             system.volume_down(p.get("steps", 5))
         elif k == "volume_mute":
             system.volume_mute()
+        elif k == "volume_set":
+            from . import audio_apps
+            return audio_apps.set_master(p["percent"])
         elif k.startswith("media_"):
             system.media(k.split("_", 1)[1])
         elif k == "open_app":
@@ -509,7 +852,8 @@ class Core:
             self.stop_timer()
         elif k == "open_any":
             if p.get("type") == "app":
-                self._launch_tracked(a, lambda: system.launch(p["target"]))
+                self._launch_tracked(a, lambda: system.launch_game(p.get("name", ""), p["target"])
+                                     if system.blizzard_code(p.get("name", "")) else system.launch(p["target"]))
             else:
                 system.launch(p["target"])
             return p.get("target", "")
@@ -598,10 +942,14 @@ class Core:
             self.restart_self()
             return ""
         elif k == "game":
-            system.launch(p["target"])
+            system.launch_game(p.get("name", ""), p["target"])
             return p.get("platform", "")
         elif k == "window_app":
             return system.window_op(p["name"], p["op"])
+        elif k in ("va_numbers", "va_grid", "va_click", "mouse", "scroll", "arrange", "close_others",
+                   "recycle_empty", "recycle_open", "latest_download", "find_file", "rename", "monitors_off",
+                   "sys_status", "ping", "video", "dictation", "cmd_mode"):
+            return self._exec_va(k, p)
         elif k == "move_window":
             if p.get("_hwnd"):
                 hwnd = p["_hwnd"]
@@ -638,7 +986,9 @@ class Core:
         elif k == "window":
             system.window_action(p["action"])
         elif k == "power":
-            system.power(p["action"])
+            system.power(p["action"], p.get("delay"))
+            if p.get("delay") and p["action"] != "abort":
+                return f"بعد {self._fmt_secs(p['delay'])} — قل «{self.assistant_name} ألغ الطفي» لو غيّرت رأيك"
         elif k == "say":
             self.speaker.say(p.get("text", ""))
         elif k == "wait":
@@ -753,22 +1103,23 @@ class Core:
             due = min(cands)
         else:
             due = now + int(p["seconds"])
-        items = list(self.cfg.get("reminders") or [])
-        items.append({"due": due, "text": p.get("text", "تذكير")})
-        self.cfg.set("reminders", items)
+        with self._rem_lock:
+            items = list(self.cfg.get("reminders") or [])
+            items.append({"due": due, "text": p.get("text", "تذكير")})
+            self.cfg.set("reminders", items)
         return "الساعة " + time.strftime("%H:%M", time.localtime(due))
 
     def _reminder_loop(self):
         while True:
             time.sleep(1)
-            items = list(self.cfg.get("reminders") or [])
-            if not items:
-                continue
-            now = time.time()
-            due = [r for r in items if r.get("due", 0) <= now]
+            with self._rem_lock:
+                items = list(self.cfg.get("reminders") or [])
+                now = time.time()
+                due = [r for r in items if r.get("due", 0) <= now]
+                if due:
+                    self.cfg.set("reminders", [r for r in items if r.get("due", 0) > now])
             if not due:
                 continue
-            self.cfg.set("reminders", [r for r in items if r.get("due", 0) > now])
             for r in due:
                 late = now - r["due"]
                 self.sounds.play("timer")

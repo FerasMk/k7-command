@@ -22,7 +22,7 @@ echo  [3/4] Building "K7 COMMAND.exe" (takes a few minutes)...
   --collect-data speech_recognition ^
   --hidden-import pyttsx3.drivers --hidden-import pyttsx3.drivers.sapi5 ^
   --hidden-import comtypes.client --hidden-import comtypes.stream ^
-  --hidden-import pycaw.pycaw ^
+  --hidden-import pycaw.pycaw --hidden-import encodings.idna ^
   --exclude-module tkinter ^
   main.py > build_log.txt 2>&1 || goto err
 
